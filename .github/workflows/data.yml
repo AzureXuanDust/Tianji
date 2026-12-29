@@ -1,6 +1,7 @@
 # 每 12 小时看一次游戏有没有更新，有就整理好条目数据发布出去。没成的话 GitHub 会发邮件。
 #
 # 这里的日志谁都能看，所以只写结果。要看详细的，在自己电脑上运行 ./tools/data.sh make。
+# 结果另外写成 ::notice:: 和 ::error::，管理面板读的是它；改几点跑、改步骤的名字，面板的 data.js 要一起改。
 name: 条目数据
 
 on:
@@ -42,7 +43,8 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.13'
-      - run: 'pip install -q --only-binary :all: numpy opencv-python-headless'
+      - name: 装工具
+        run: 'pip install -q --only-binary :all: numpy opencv-python-headless'
       - name: 整理并发布
         working-directory: src
         env:
@@ -53,11 +55,15 @@ jobs:
         run: |
           log="$RUNNER_TEMP/data.log"
           if bash tools/data.sh publish $HOW > "$log" 2>&1; then
-            grep -E '^(上游没动过|没有要发布的|发布好了)' "$log"
+            told="$(grep -E '^(上游没动过|没有要发布的|发布好了|和上一份比)' "$log")"
+            echo "$told"
+            echo "::notice::${told//$'\n'/%0A}"
           else
             # 编译出错会带出源码，只挑自己写的那几句
-            grep -E '^(没有发布：|整理出来的数据不对|从上游取数据没成|- (少了|[0-9]+ 个|命途|属性|道具|词条|主词条|副词条|角色|光锥|遗器))' "$log" || true
-            echo '::error::没有发布，大家用的还是上一份'
+            told="$(grep -E '^(没有发布：|整理出来的数据不对|从上游取数据没成|- (少了|[0-9]+ 个|命途|属性|道具|词条|主词条|副词条|角色|光锥|遗器))' "$log" || true)"
+            echo "$told"
+            told="${told//%/%25}"
+            echo "::error::没有发布，大家用的还是上一份%0A${told//$'\n'/%0A}"
             exit 1
           fi
       - name: 记下发布到了哪一版

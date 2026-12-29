@@ -1,19 +1,17 @@
-# 编译 Windows、安卓和网页版，签名，发布。在 Actions 里点 Run workflow。
+# 编译 Windows、安卓和网页版，签名，发布。由管理面板来跑，版本号和更新内容写在 ask 里。
 #
+# 面板靠运行的名字和下面几个任务的名字（check、windows、android、web、publish）认做到哪了，
+# 改名字要一起改面板的 release.js。发布过的每一版记在 release.json。
 # 这里的日志和构建产物谁都能看，所以日志只写结果，几台机器之间传的东西是加密的。
 name: 编译发布
+run-name: ${{ fromJSON(inputs.ask).publish && '发布' || '试编' }} ${{ fromJSON(inputs.ask).version }}
 
 on:
   workflow_dispatch:
     inputs:
-      least:
-        description: 最低可用版本，比它旧的会被要求更新
+      ask:
+        description: 管理面板交来的内容，不用自己填
         required: true
-        default: 0.1.0
-      publish:
-        description: 编好就发布；不勾只编译，看看编不编得过
-        type: boolean
-        default: true
 
 permissions:
   contents: read
@@ -28,11 +26,14 @@ defaults:
 
 env:
   CARGO_TERM_COLOR: never
+  # 只从环境变量拿，不拼进命令里
+  ASK: ${{ inputs.ask }}
 
 jobs:
-  windows:
-    runs-on: windows-2025
-    timeout-minutes: 60
+  # 编译要十来分钟，填错了先说
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
     steps:
       - &here
         uses: actions/checkout@v5
@@ -45,6 +46,19 @@ jobs:
           ssh-key: ${{ secrets.SOURCE_KEY }}
           path: src
           persist-credentials: false
+      - &version
+        name: 换上版本号和更新内容
+        working-directory: src
+        run: bash ../.github/quiet.sh 版本号 node tools/version.mjs ask ../release.json
+
+  windows:
+    needs: check
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - *here
+      - *source
+      - *version
       - &data
         name: 换上最新的条目数据
         working-directory: src
@@ -70,11 +84,13 @@ jobs:
           if-no-files-found: error
 
   android:
+    needs: check
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - *here
       - *source
+      - *version
       - *data
       - name: 工具
         run: |
@@ -94,11 +110,13 @@ jobs:
       - *give
 
   web:
+    needs: check
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - *here
       - *source
+      - *version
       - *data
       - name: 工具
         run: |
@@ -117,13 +135,14 @@ jobs:
 
   publish:
     needs: [windows, android, web]
-    if: inputs.publish
+    if: fromJSON(inputs.ask).publish
     runs-on: ubuntu-24.04
     environment: release
     timeout-minutes: 30
     steps:
       - *here
       - *source
+      - *version
       - uses: actions/download-artifact@v6
         with:
           path: sealed
@@ -148,7 +167,7 @@ jobs:
           ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
           ANDROID_PASSWORD: ${{ secrets.ANDROID_PASSWORD }}
           RELEASE_R2: ${{ secrets.RELEASE_R2 }}
-          LEAST: ${{ inputs.least }}
+          LEAST: ${{ fromJSON(inputs.ask).least }}
         run: |
           export TIANJI_RELEASE_DIR="$RUNNER_TEMP/keys"
           umask 077; mkdir -p "$TIANJI_RELEASE_DIR"
@@ -163,3 +182,25 @@ jobs:
           bash ../.github/quiet.sh 发布 ./release.sh publish "$LEAST"
           echo "下载页：https://rel.tianjg.com/index.html" >> "$GITHUB_STEP_SUMMARY"
           echo "网页版：https://rel.tianjg.com/app/index.html" >> "$GITHUB_STEP_SUMMARY"
+
+  # 能往仓库里写的，和拿得到签名的分开
+  record:
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - *here
+      - *source
+      - name: 记下发布了哪一版
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          node src/tools/version.mjs record release.json
+          git add release.json
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -qm "发布 $(node -p 'JSON.parse(process.env.ASK).version')"
+          git fetch -q origin "$GITHUB_REF_NAME" && git rebase -q FETCH_HEAD &&
+            git push -q "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY" "HEAD:$GITHUB_REF_NAME" ||
+            { echo '::error::已经发布了，只是没记进 release.json'; exit 1; }
