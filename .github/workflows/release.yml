@@ -1,0 +1,165 @@
+# 编译 Windows、安卓和网页版，签名，发布。在 Actions 里点 Run workflow。
+#
+# 这里的日志和构建产物谁都能看，所以日志只写结果，几台机器之间传的东西是加密的。
+name: 编译发布
+
+on:
+  workflow_dispatch:
+    inputs:
+      least:
+        description: 最低可用版本，比它旧的会被要求更新
+        required: true
+        default: 0.1.0
+      publish:
+        description: 编好就发布；不勾只编译，看看编不编得过
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - &here
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - &source
+        uses: actions/checkout@v5
+        with:
+          repository: ${{ secrets.SOURCE_REPO }}
+          ssh-key: ${{ secrets.SOURCE_KEY }}
+          path: src
+          persist-credentials: false
+      - &data
+        name: 换上最新的条目数据
+        working-directory: src
+        run: bash ../.github/quiet.sh 条目数据 bash tools/data.sh pull
+      - name: 编译
+        working-directory: src
+        run: |
+          bash ../.github/quiet.sh Windows版 cargo build --release --locked -p tianji-desktop
+          mkdir -p ../out && cp target/release/tianji.exe ../out/
+      - &lock
+        name: 加密
+        env:
+          BUILD_KEY: ${{ secrets.BUILD_KEY }}
+        run: |
+          tar -C out -czf out.tgz .
+          openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:BUILD_KEY -in out.tgz -out sealed.bin
+      - &give
+        uses: actions/upload-artifact@v5
+        with:
+          name: ${{ github.job }}
+          path: sealed.bin
+          retention-days: 1
+          if-no-files-found: error
+
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - *here
+      - *source
+      - *data
+      - name: 工具
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          bash .github/quiet.sh 安卓SDK "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            'platforms;android-36' 'build-tools;36.0.0' 'ndk;29.0.14206865'
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"
+          bash .github/quiet.sh cargo-ndk cargo install --locked cargo-ndk@4.1.2
+      - name: 编译
+        working-directory: src
+        run: |
+          bash ../.github/quiet.sh Rust目标 rustup target add aarch64-linux-android
+          bash ../.github/quiet.sh 安卓版 bash apps/android/build.sh release arm64-v8a
+          mkdir -p ../out && cp apps/android/gradle/app/build/outputs/apk/release/app-release.apk ../out/unsigned.apk
+      - *lock
+      - *give
+
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - *here
+      - *source
+      - *data
+      - name: 工具
+        run: |
+          mkdir -p "$HOME/bin"
+          curl -sfL --retry 3 https://github.com/trunk-rs/trunk/releases/download/v0.22.2/trunk-x86_64-unknown-linux-gnu.tar.gz | tar -xz -C "$HOME/bin"
+          echo "$HOME/bin" >> "$GITHUB_PATH"
+      - name: 编译
+        working-directory: src/apps/web
+        env:
+          TRUNK_TOOLS_WASM_OPT: version_131
+        run: |
+          bash ../../../.github/quiet.sh 网页版 trunk build --release --locked --public-url ./
+          mkdir -p ../../../out && cp dist/* ../../../out/
+      - *lock
+      - *give
+
+  publish:
+    needs: [windows, android, web]
+    if: inputs.publish
+    runs-on: ubuntu-24.04
+    environment: release
+    timeout-minutes: 30
+    steps:
+      - *here
+      - *source
+      - uses: actions/download-artifact@v6
+        with:
+          path: sealed
+      - name: 解开
+        working-directory: src
+        env:
+          BUILD_KEY: ${{ secrets.BUILD_KEY }}
+        run: |
+          version="$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)".*/\1/p' Cargo.toml)"
+          open() {
+            mkdir -p "$2"
+            openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:BUILD_KEY -in "../sealed/$1/sealed.bin" | tar -xz -C "$2"
+          }
+          open windows "target/publish/$version"
+          open android "target/publish/$version"
+          open web target/publish/web
+          echo "要发布的是 $version"
+      - name: 签名并发布
+        working-directory: src
+        env:
+          RELEASE_SEED: ${{ secrets.RELEASE_SEED }}
+          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          ANDROID_PASSWORD: ${{ secrets.ANDROID_PASSWORD }}
+          RELEASE_R2: ${{ secrets.RELEASE_R2 }}
+          LEAST: ${{ inputs.least }}
+        run: |
+          export TIANJI_RELEASE_DIR="$RUNNER_TEMP/keys"
+          umask 077; mkdir -p "$TIANJI_RELEASE_DIR"
+          trap 'rm -rf "$TIANJI_RELEASE_DIR"' EXIT
+          base64 -d <<< "$RELEASE_SEED" > "$TIANJI_RELEASE_DIR/release.seed"
+          base64 -d <<< "$ANDROID_KEYSTORE" > "$TIANJI_RELEASE_DIR/android.p12"
+          printf %s "$ANDROID_PASSWORD" > "$TIANJI_RELEASE_DIR/android.txt"
+          printf '%s\n' "$RELEASE_R2" > "$TIANJI_RELEASE_DIR/r2.txt"
+          unset RELEASE_SEED ANDROID_KEYSTORE ANDROID_PASSWORD RELEASE_R2
+          sdk="$ANDROID_HOME/build-tools/36.0.0/lib/apksigner.jar"
+          [ -f "$sdk" ] || bash ../.github/quiet.sh 安卓SDK "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'build-tools;36.0.0'
+          bash ../.github/quiet.sh 发布 ./release.sh publish "$LEAST"
+          echo "下载页：https://rel.tianjg.com/index.html" >> "$GITHUB_STEP_SUMMARY"
+          echo "网页版：https://rel.tianjg.com/app/index.html" >> "$GITHUB_STEP_SUMMARY"
