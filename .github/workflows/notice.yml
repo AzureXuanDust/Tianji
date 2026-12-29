@@ -12,12 +12,16 @@ on:
         options: [发一条, 看看挂着哪些, 撤掉]
         default: 发一条
       text:
-        description: 正文，最多 200 个字
+        description: 正文，最多 200 个字。弹窗 600 个，用 \n 换行，「- 」开头排成条目
       place:
         description: 放在哪，每次都要选
         type: choice
-        options: [没选, 顶上, 浮框, 底栏]
+        options: [没选, 顶上, 浮框, 底栏, 弹窗]
         default: 没选
+      title:
+        description: 弹窗的标题，最多 40 个字。只有弹窗要填
+      pic:
+        description: 弹窗上半页的图片网址，只有弹窗能用，可以不填
       hot:
         description: 重要的，换成醒目的颜色，不自己收起来
         type: boolean
@@ -66,6 +70,8 @@ jobs:
           ACT: ${{ inputs.act }}
           TEXT: ${{ inputs.text }}
           PLACE: ${{ inputs.place }}
+          TITLE: ${{ inputs.title }}
+          PIC: ${{ inputs.pic }}
           HOT: ${{ inputs.hot }}
           FROM: ${{ inputs.from }}
           UNTIL: ${{ inputs.until }}
@@ -88,6 +94,8 @@ jobs:
               [ -n "$TEXT" ] || stop '没填正文'
               [ "$PLACE" != 没选 ] || stop '没选放在哪'
               args=(send "$TEXT" --at "$PLACE" -y)
+              [ -z "$TITLE" ] || args+=(--title "$TITLE")
+              [ -z "$PIC" ] || args+=(--pic "$PIC")
               [ "$HOT" != true ] || args+=(--hot)
               [ -z "$FROM" ] || args+=(--from "$FROM")
               [ -z "$UNTIL" ] || args+=(--until "$UNTIL")
