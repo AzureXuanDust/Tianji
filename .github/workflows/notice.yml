@@ -1,0 +1,103 @@
+# 给用着程序的人发一条通知，或者撤掉。程序打开时取一次，之后每 10 分钟取一次。
+#
+# 填的内容和日志谁都能看，本来就是要发给大家看的。
+name: 通知
+
+on:
+  workflow_dispatch:
+    inputs:
+      act:
+        description: 做什么
+        type: choice
+        options: [发一条, 看看挂着哪些, 撤掉]
+        default: 发一条
+      text:
+        description: 正文，最多 200 个字
+      place:
+        description: 放在哪，每次都要选
+        type: choice
+        options: [没选, 顶上, 浮框, 底栏]
+        default: 没选
+      hot:
+        description: 重要的，换成醒目的颜色，不自己收起来
+        type: boolean
+        default: false
+      from:
+        description: 什么时候出现（北京时间），如 22:00、12-31 22:00。不填是现在
+      until:
+        description: 什么时候撤下，如 23:30、2小时、3天、撤掉（一直挂着）。不填是 3 天后
+      system:
+        description: 给哪个平台
+        type: choice
+        options: [都给, windows, web, android]
+        default: 都给
+      app:
+        description: 给哪些版本，如 <0.1.2、>=0.1.1、0.1.1。不填是都给
+      link:
+        description: 点开能去的网址，只能是 tianjg.com 和 GitHub 的
+      drop:
+        description: 撤掉第几条，几条用空格隔开。编号用「看看挂着哪些」查
+
+permissions:
+  contents: read
+
+concurrency:
+  group: notice
+  cancel-in-progress: false
+
+jobs:
+  notice:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          repository: ${{ secrets.SOURCE_REPO }}
+          ssh-key: ${{ secrets.SOURCE_KEY }}
+          path: src
+          persist-credentials: false
+      - name: 通知
+        working-directory: src
+        env:
+          DATA_SEED: ${{ secrets.DATA_SEED }}
+          DATA_R2_ID: ${{ secrets.DATA_R2_ID }}
+          DATA_R2_SECRET: ${{ secrets.DATA_R2_SECRET }}
+          # 填的东西只从环境变量拿，不拼进命令里
+          ACT: ${{ inputs.act }}
+          TEXT: ${{ inputs.text }}
+          PLACE: ${{ inputs.place }}
+          HOT: ${{ inputs.hot }}
+          FROM: ${{ inputs.from }}
+          UNTIL: ${{ inputs.until }}
+          SYSTEM: ${{ inputs.system }}
+          APP: ${{ inputs.app }}
+          LINK: ${{ inputs.link }}
+          DROP: ${{ inputs.drop }}
+        run: |
+          stop() { echo "::error::$1"; exit 1; }
+          log="$RUNNER_TEMP/notice.log"
+          # 先单独编译：编译出错会带出源码，不写进日志
+          cargo build -q -p tianji-update --example post > "$log" 2>&1 || stop '小工具没编过，在自己电脑上看'
+          case "$ACT" in
+            看看挂着哪些) args=(list) ;;
+            撤掉)
+              read -ra ids <<< "$DROP"
+              [ ${#ids[@]} -gt 0 ] || stop '没填撤掉第几条'
+              args=(drop "${ids[@]}" -y) ;;
+            *)
+              [ -n "$TEXT" ] || stop '没填正文'
+              [ "$PLACE" != 没选 ] || stop '没选放在哪'
+              args=(send "$TEXT" --at "$PLACE" -y)
+              [ "$HOT" != true ] || args+=(--hot)
+              [ -z "$FROM" ] || args+=(--from "$FROM")
+              [ -z "$UNTIL" ] || args+=(--until "$UNTIL")
+              [ "$SYSTEM" = 都给 ] || args+=(--on "$SYSTEM")
+              [ -z "$APP" ] || args+=(--app "$APP")
+              [ -z "$LINK" ] || args+=(--link "$LINK") ;;
+          esac
+          if bash tools/notice.sh "${args[@]}" > "$log" 2>&1; then
+            cat "$log"
+          else
+            said="$(grep -m1 '^没有发出去：' "$log")" || said='没有发出去，在自己电脑上运行 ./tools/notice.sh 看原因'
+            stop "$said"
+          fi
