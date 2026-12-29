@@ -13,6 +13,10 @@ on:
         description: 上游没动过也重新整理一遍
         type: boolean
         default: false
+      again:
+        description: 内容没变也出一个新的版本号，试大家收不收得到更新
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -45,10 +49,10 @@ jobs:
           DATA_SEED: ${{ secrets.DATA_SEED }}
           DATA_R2_ID: ${{ secrets.DATA_R2_ID }}
           DATA_R2_SECRET: ${{ secrets.DATA_R2_SECRET }}
-          FORCE: ${{ inputs.force && '--force' || '' }}
+          HOW: ${{ inputs.again && '--again' || inputs.force && '--force' || '' }}
         run: |
           log="$RUNNER_TEMP/data.log"
-          if bash tools/data.sh publish $FORCE > "$log" 2>&1; then
+          if bash tools/data.sh publish $HOW > "$log" 2>&1; then
             grep -E '^(上游没动过|没有要发布的|发布好了)' "$log"
           else
             # 编译出错会带出源码，只挑自己写的那几句
