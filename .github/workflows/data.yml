@@ -1,7 +1,6 @@
-# 每 12 小时看一次游戏有没有更新，有就整理好条目数据发布出去。没成的话 GitHub 会发邮件。
+# 每 12 小时看一次《崩坏：星穹铁道》有没有更新，有就整理好条目数据发布出去。没成的话 GitHub 会发邮件。
 #
-# 这里的日志谁都能看，所以只写结果。要看详细的，在自己电脑上运行 ./tools/data.sh make。
-# 结果另外写成 ::notice:: 和 ::error::，管理面板读的是它；改几点跑、改步骤的名字，面板的 data.js 要一起改。
+# 做的事都在 .github/data.sh 里。改几点跑、改步骤的名字，管理面板的 data.js 要一起改。
 name: 条目数据
 
 on:
@@ -11,11 +10,11 @@ on:
   workflow_dispatch:
     inputs:
       force:
-        description: 上游没动过也重新整理一遍
+        description: 没有新内容也重做一遍
         type: boolean
         default: false
       again:
-        description: 内容没变也出一个新的版本号，试大家收不收得到更新
+        description: 发一次测试更新，内容没变也发给所有人
         type: boolean
         default: false
 
@@ -23,7 +22,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: data
+  group: data-starrail
   cancel-in-progress: false
 
 jobs:
@@ -46,35 +45,13 @@ jobs:
       - name: 装工具
         run: 'pip install -q --only-binary :all: numpy opencv-python-headless'
       - name: 整理并发布
-        working-directory: src
         env:
           DATA_SEED: ${{ secrets.DATA_SEED }}
           DATA_R2_ID: ${{ secrets.DATA_R2_ID }}
           DATA_R2_SECRET: ${{ secrets.DATA_R2_SECRET }}
           HOW: ${{ inputs.again && '--again' || inputs.force && '--force' || '' }}
-        run: |
-          log="$RUNNER_TEMP/data.log"
-          if bash tools/data.sh publish $HOW > "$log" 2>&1; then
-            told="$(grep -E '^(上游没动过|没有要发布的|发布好了|和上一份比)' "$log")"
-            echo "$told"
-            echo "::notice::${told//$'\n'/%0A}"
-          else
-            # 编译出错会带出源码，只挑自己写的那几句
-            told="$(grep -E '^(没有发布：|整理出来的数据不对|从上游取数据没成|- (少了|[0-9]+ 个|命途|属性|道具|词条|主词条|副词条|角色|光锥|遗器))' "$log" || true)"
-            echo "$told"
-            told="${told//%/%25}"
-            echo "::error::没有发布，大家用的还是上一份%0A${told//$'\n'/%0A}"
-            exit 1
-          fi
+        run: bash .github/data.sh publish starrail $HOW
       - name: 记下发布到了哪一版
         env:
           TOKEN: ${{ github.token }}
-        run: |
-          [ -f src/target/data/edition ] || exit 0
-          mkdir -p data
-          echo "$(cat src/target/data/edition)" > data/starrail.txt
-          git add data/starrail.txt
-          git diff --cached --quiet && exit 0
-          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
-            commit -qm "星铁数据 $(cat data/starrail.txt)"
-          git push -q "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY" "HEAD:$GITHUB_REF_NAME"
+        run: bash .github/data.sh record starrail 星铁
