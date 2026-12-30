@@ -1,0 +1,41 @@
+name: 条目不对 · Wrong or missing entry
+description: 图片、名字不对，或者少了角色、道具。Wrong picture or name, or something is missing.
+labels: [data]
+body:
+  - type: dropdown
+    id: game
+    attributes:
+      label: 哪个游戏 · Game
+      options:
+        - '崩坏：星穹铁道 · Honkai: Star Rail'
+        - 星塔旅人 · Stella Sora
+    validations:
+      required: true
+  - type: dropdown
+    id: wrong
+    attributes:
+      label: 哪里不对 · What is wrong
+      multiple: true
+      options:
+        - 没有图片，或图片不对 · Picture
+        - 名字不对 · Name
+        - 列表里没有 · Missing from the list
+        - 列表里有，但发不出来 · Listed, but cannot be sent
+    validations:
+      required: true
+  - type: textarea
+    id: which
+    attributes:
+      label: 哪些条目 · Which entries
+      description: 写名字或编号，一行一个。Names or IDs, one per line.
+      placeholder: |
+        20001 图片是空的
+        三月七 名字不对，应该是……
+    validations:
+      required: true
+  - type: input
+    id: data
+    attributes:
+      label: 数据版本 · Data version
+      description: 点右上角的「外观」，最下面写着。Open Appearance at the top right and look at the bottom.
+      placeholder: 4.8.0-2

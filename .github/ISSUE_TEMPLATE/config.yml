@@ -1,0 +1,6 @@
+# 只留上面三种，不给空白的
+blank_issues_enabled: false
+contact_links:
+  - name: 先看是不是最新版 · Get the latest version
+    url: https://rel.tianjg.com/index.html
+    about: 问题可能已经修好了。It may already be fixed.

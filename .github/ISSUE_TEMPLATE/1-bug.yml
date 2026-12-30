@@ -1,0 +1,67 @@
+name: 遇到问题 · Something went wrong
+description: 打不开、点了没反应、显示不对。Crashes, dead buttons, broken layout.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        这里谁都能看到，发之前把截图里的**服务端地址和密钥**挡住。
+        This page is public. Hide your **server address and key** in screenshots.
+  - type: textarea
+    id: what
+    attributes:
+      label: 出了什么问题 · What happened
+      description: 做了什么，看到了什么，本来该是什么样。What you did, what you saw, what you expected.
+      placeholder: 在道具页选了星琼，点「执行」以后一直转圈，没有提示。
+    validations:
+      required: true
+  - type: upload
+    id: shots
+    attributes:
+      label: 截图或录屏 · Screenshots or video
+      description: 有图最快。A picture helps most.
+  - type: dropdown
+    id: game
+    attributes:
+      label: 哪个游戏 · Game
+      options:
+        - '崩坏：星穹铁道 · Honkai: Star Rail'
+        - 星塔旅人 · Stella Sora
+        - 和游戏无关 · Not about a game
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: 用的哪一种 · Platform
+      options:
+        - Windows
+        - 安卓 · Android
+        - 网页版 · Web
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: 版本 · Version
+      description: 点右上角的「外观」，最下面写着。Open Appearance at the top right and look at the bottom.
+      placeholder: 0.1.2
+    validations:
+      required: true
+  - type: dropdown
+    id: server
+    attributes:
+      label: 连着哪个服务端 · Server
+      description: 只在执行指令出问题时要填。Only for problems with running commands.
+      options:
+        - 没连，只复制指令 · Not connected
+        - LunarCore
+        - Asterism
+        - Nebula
+        - 别的 · Something else
+  - type: textarea
+    id: command
+    attributes:
+      label: 指令和回话 · Command and reply
+      description: 指令没生效的，把底部那条指令和服务端回的话贴过来。If a command failed, paste it with the server's reply.
+      render: text
