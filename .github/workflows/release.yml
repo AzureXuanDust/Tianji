@@ -34,11 +34,18 @@ jobs:
   check:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write # 清掉旧的运行记录
     steps:
       - &here
         uses: actions/checkout@v5
         with:
           persist-credentials: false
+      - name: 清掉旧的运行记录
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/tidy.sh
       - &source
         uses: actions/checkout@v5
         with:

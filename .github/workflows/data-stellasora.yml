@@ -20,6 +20,7 @@ on:
 
 permissions:
   contents: write
+  actions: write # 清掉旧的运行记录
 
 concurrency:
   group: data-stellasora
@@ -33,6 +34,10 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
+      - name: 清掉旧的运行记录
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/tidy.sh
       - uses: actions/checkout@v5
         with:
           repository: ${{ secrets.SOURCE_REPO }}
