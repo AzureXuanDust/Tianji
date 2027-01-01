@@ -26,6 +26,7 @@ body:
       label: 哪个游戏 · Game
       options:
         - '崩坏：星穹铁道 · Honkai: Star Rail'
+        - 原神 · Genshin Impact
         - 星塔旅人 · Stella Sora
         - 和游戏无关 · Not about a game
     validations:

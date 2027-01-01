@@ -1,0 +1,57 @@
+# 每 12 小时看一次《原神》有没有更新，有就整理好条目数据发布出去。没成的话 GitHub 会发邮件。
+#
+# 做的事都在 .github/data.sh 里。改几点跑、改步骤的名字，管理面板的 data.js 要一起改。
+name: 原神条目数据
+
+on:
+  schedule:
+    # 和另外几个错开
+    - cron: '8 4,16 * * *'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: 没有新内容也重做一遍
+        type: boolean
+        default: false
+      again:
+        description: 发一次测试更新，内容没变也发给所有人
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  actions: write # 清掉旧的运行记录
+
+concurrency:
+  group: data-genshin
+  cancel-in-progress: false
+
+jobs:
+  genshin:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: 清掉旧的运行记录
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/tidy.sh
+      - uses: actions/checkout@v5
+        with:
+          repository: ${{ secrets.SOURCE_REPO }}
+          ssh-key: ${{ secrets.SOURCE_KEY }}
+          path: src
+          persist-credentials: false
+      - name: 整理并发布
+        env:
+          DATA_SEED: ${{ secrets.DATA_SEED }}
+          DATA_R2_ID: ${{ secrets.DATA_R2_ID }}
+          DATA_R2_SECRET: ${{ secrets.DATA_R2_SECRET }}
+          HOW: ${{ inputs.again && '--again' || inputs.force && '--force' || '' }}
+        run: bash .github/data.sh publish genshin $HOW
+      - name: 记下发布到了哪一版
+        env:
+          TOKEN: ${{ github.token }}
+        run: bash .github/data.sh record genshin 原神
